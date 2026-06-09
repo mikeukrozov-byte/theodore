@@ -186,6 +186,46 @@
   }
   .win-box h2 { margin: 0 0 8px; font-size: 32px; }
   .win-box p { margin: 0 0 22px; font-size: 18px; opacity: .85; }
+
+  /* Maths question overlay */
+  #math {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,.7);
+    z-index: 60;
+  }
+  #math.show { display: flex; }
+  .math-box {
+    background: #2c3e50;
+    border: 3px solid #f1c40f;
+    border-radius: 16px;
+    padding: 28px 36px;
+    text-align: center;
+    width: 320px;
+    max-width: 90vw;
+    box-shadow: 0 20px 60px rgba(0,0,0,.6);
+  }
+  .math-box .who { font-size: 15px; margin-bottom: 6px; opacity: .9; }
+  .math-box .label { font-size: 12px; opacity: .65; text-transform: uppercase; letter-spacing: 1px; }
+  .math-question { font-size: 40px; font-weight: 800; margin: 10px 0 18px; }
+  #mathInput {
+    font-family: inherit;
+    font-size: 26px;
+    font-weight: 700;
+    text-align: center;
+    width: 140px;
+    padding: 10px;
+    border-radius: 8px;
+    border: 2px solid #f1c40f;
+    background: #ecf0f1;
+    color: #2c3e50;
+    outline: none;
+  }
+  .math-actions { margin-top: 18px; }
+  #mathFeedback { min-height: 22px; margin-top: 14px; font-size: 16px; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -217,6 +257,19 @@
       <h2 id="winText">🎉 Winner!</h2>
       <p id="winSub"></p>
       <button id="playAgain">Play Again</button>
+    </div>
+  </div>
+
+  <div id="math">
+    <div class="math-box">
+      <div class="who" id="mathPlayer"></div>
+      <div class="label">Answer to move</div>
+      <div class="math-question" id="mathQuestion">? + ? = ?</div>
+      <input id="mathInput" type="number" inputmode="numeric" autocomplete="off" placeholder="?">
+      <div class="math-actions">
+        <button id="mathSubmit">Submit Answer</button>
+      </div>
+      <div id="mathFeedback"></div>
     </div>
   </div>
 
@@ -271,6 +324,12 @@
   const winEl    = document.getElementById("win");
   const winText  = document.getElementById("winText");
   const winSub   = document.getElementById("winSub");
+  const mathEl       = document.getElementById("math");
+  const mathPlayer   = document.getElementById("mathPlayer");
+  const mathQuestion = document.getElementById("mathQuestion");
+  const mathInput    = document.getElementById("mathInput");
+  const mathSubmit   = document.getElementById("mathSubmit");
+  const mathFeedback = document.getElementById("mathFeedback");
 
   // ----- Board geometry -----
   // Convert a square number (1..100) to a {row, col} in grid display space.
@@ -394,6 +453,63 @@
 
   function log(msg) { logEl.textContent = msg; }
 
+  // ----- Maths question gate -----
+  function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+  // Build a random arithmetic question with a whole-number answer.
+  function generateQuestion() {
+    const op = ["+", "-", "×"][randInt(0, 2)];
+    let a, b, answer;
+    if (op === "+") {
+      a = randInt(2, 20); b = randInt(2, 20); answer = a + b;
+    } else if (op === "-") {
+      a = randInt(5, 20); b = randInt(1, a); answer = a - b; // keep result >= 0
+    } else {
+      a = randInt(2, 9); b = randInt(2, 9); answer = a * b;
+    }
+    return { text: a + " " + op + " " + b, answer: answer };
+  }
+
+  // Show the modal and resolve true (correct) / false (wrong).
+  function askMathQuestion(pl, q) {
+    return new Promise(function (resolve) {
+      mathPlayer.innerHTML = '<span class="swatch" style="background:' + pl.color + '"></span>' + pl.name;
+      mathQuestion.textContent = q.text + " = ?";
+      mathInput.value = "";
+      mathFeedback.textContent = "";
+      mathSubmit.disabled = false;
+      mathEl.classList.add("show");
+      setTimeout(function () { mathInput.focus(); }, 50);
+
+      function cleanup() {
+        mathSubmit.removeEventListener("click", onSubmit);
+        mathInput.removeEventListener("keydown", onKey);
+      }
+      function onSubmit() {
+        if (mathInput.value.trim() === "") {
+          mathFeedback.style.color = "#f1c40f";
+          mathFeedback.textContent = "Type a number first.";
+          return;
+        }
+        const val = Number(mathInput.value);
+        const ok = val === q.answer;
+        mathSubmit.disabled = true;
+        mathFeedback.style.color = ok ? "#2ecc71" : "#e74c3c";
+        mathFeedback.textContent = ok
+          ? "Correct! ✅ You may move."
+          : "Wrong ❌  (" + q.text + " = " + q.answer + ")";
+        cleanup();
+        setTimeout(function () {
+          mathEl.classList.remove("show");
+          resolve(ok);
+        }, ok ? 650 : 1300);
+      }
+      function onKey(e) { if (e.key === "Enter") onSubmit(); }
+      mathSubmit.addEventListener("click", onSubmit);
+      mathInput.addEventListener("keydown", onKey);
+    });
+  }
+
   // ----- Dice + movement -----
   function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
@@ -413,8 +529,18 @@
     dieEl.classList.remove("rolling");
 
     const pl = PLAYERS[current];
-    log(pl.name + " rolled a " + value + ".");
-    await sleep(250);
+    log(pl.name + " rolled a " + value + ". Answer the maths question to move!");
+    await sleep(300);
+
+    // Maths gate: must answer correctly to be allowed to move.
+    const q = generateQuestion();
+    const correct = await askMathQuestion(pl, q);
+    if (!correct) {
+      log(pl.name + " missed the question (" + q.text + " = " + q.answer + ") and forfeits the move.");
+      await sleep(300);
+      endTurn();
+      return;
+    }
 
     let pos = positions[current];
     let target = pos + value;
@@ -489,6 +615,7 @@
     rollBtn.disabled = false;
     dieEl.textContent = "🎲";
     winEl.classList.remove("show");
+    mathEl.classList.remove("show");
     updateTurnUI();
     placeAllTokens();
     log("New game! " + PLAYERS[0].name + " starts. Roll the dice.");
