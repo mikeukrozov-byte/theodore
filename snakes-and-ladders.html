@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snakes &amp; Ladders</title>
+<style>
+  :root {
+    --board-size: 600px;
+    --p1: #e74c3c;
+    --p2: #3498db;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: linear-gradient(135deg, #1e2a44, #2c3e50);
+    color: #ecf0f1;
+    padding: 20px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    letter-spacing: 1px;
+    text-shadow: 0 2px 6px rgba(0,0,0,.4);
+  }
+  .layout {
+    display: flex;
+    gap: 28px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .board-wrap {
+    position: relative;
+    width: var(--board-size);
+    height: var(--board-size);
+    max-width: 92vw;
+    max-height: 92vw;
+  }
+  #board {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    grid-template-rows: repeat(10, 1fr);
+    border: 4px solid #f1c40f;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  }
+  .cell {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px;
+    color: rgba(0,0,0,.55);
+  }
+  .cell.light { background: #ecf0f1; }
+  .cell.dark  { background: #bdc3c7; }
+  .cell.snake-head { box-shadow: inset 0 0 0 3px rgba(192,57,43,.5); }
+  .cell.snake-tail { box-shadow: inset 0 0 0 3px rgba(192,57,43,.25); }
+  .cell.ladder-bot { box-shadow: inset 0 0 0 3px rgba(39,174,96,.5); }
+  .cell.ladder-top { box-shadow: inset 0 0 0 3px rgba(39,174,96,.25); }
+  .cell .icon {
+    position: absolute;
+    bottom: 2px;
+    right: 3px;
+    font-size: 15px;
+    line-height: 1;
+  }
+  /* SVG overlay for snake/ladder lines */
+  #overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  /* Tokens */
+  .token {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.85);
+    box-shadow: 0 2px 5px rgba(0,0,0,.5);
+    transition: left .25s ease, top .25s ease;
+    z-index: 5;
+  }
+  #token0 { background: var(--p1); }
+  #token1 { background: var(--p2); }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 240px;
+  }
+  .turn-card {
+    padding: 16px;
+    border-radius: 10px;
+    background: rgba(255,255,255,.08);
+    text-align: center;
+    border: 2px solid transparent;
+  }
+  .turn-card .label { font-size: 12px; opacity: .7; text-transform: uppercase; letter-spacing: 1px; }
+  .turn-card .name { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .swatch {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    vertical-align: middle;
+    margin-right: 6px;
+    border: 2px solid rgba(255,255,255,.7);
+  }
+  .dice-area { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  #die {
+    width: 70px; height: 70px;
+    border-radius: 12px;
+    background: #fff;
+    color: #2c3e50;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 40px; font-weight: 800;
+    box-shadow: 0 4px 12px rgba(0,0,0,.4);
+  }
+  #die.rolling { animation: shake .5s ease; }
+  @keyframes shake {
+    0%,100% { transform: rotate(0) scale(1); }
+    25% { transform: rotate(-15deg) scale(1.1); }
+    50% { transform: rotate(12deg) scale(1.05); }
+    75% { transform: rotate(-8deg) scale(1.1); }
+  }
+  button {
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    padding: 12px 18px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    background: #f1c40f;
+    color: #2c3e50;
+    box-shadow: 0 4px 10px rgba(0,0,0,.3);
+    transition: transform .08s ease, filter .15s ease;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.05); }
+  button:active:not(:disabled) { transform: translateY(2px); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #reset { background: #95a5a6; color: #fff; }
+  #log {
+    font-size: 13px;
+    line-height: 1.5;
+    min-height: 60px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(0,0,0,.25);
+  }
+  /* Win overlay */
+  #win {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,.7);
+    z-index: 50;
+  }
+  #win.show { display: flex; }
+  .win-box {
+    background: #2c3e50;
+    border: 3px solid #f1c40f;
+    border-radius: 16px;
+    padding: 36px 48px;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,.6);
+  }
+  .win-box h2 { margin: 0 0 8px; font-size: 32px; }
+  .win-box p { margin: 0 0 22px; font-size: 18px; opacity: .85; }
+</style>
+</head>
+<body>
+  <h1>🐍 Snakes &amp; Ladders 🪜</h1>
+  <div class="layout">
+    <div class="board-wrap">
+      <div id="board"></div>
+      <svg id="overlay" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+      <div class="token" id="token0"></div>
+      <div class="token" id="token1"></div>
+    </div>
+
+    <div class="panel">
+      <div class="turn-card" id="turnCard">
+        <div class="label">Current Turn</div>
+        <div class="name" id="turnName"></div>
+      </div>
+      <div class="dice-area">
+        <div id="die">🎲</div>
+        <button id="rollBtn">Roll Dice</button>
+      </div>
+      <div id="log">Roll the dice to begin!</div>
+      <button id="reset">Reset Game</button>
+    </div>
+  </div>
+
+  <div id="win">
+    <div class="win-box">
+      <h2 id="winText">🎉 Winner!</h2>
+      <p id="winSub"></p>
+      <button id="playAgain">Play Again</button>
+    </div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ----- Game configuration -----
+  const SIZE = 10;            // 10x10 board
+  const TOTAL = SIZE * SIZE;  // 100 squares
+
+  // Snakes: head (high) -> tail (low). 5 snakes.
+  const SNAKES = {
+    99: 41,
+    89: 53,
+    76: 58,
+    66: 45,
+    54: 31
+  };
+
+  // Ladders: bottom (low) -> top (high). 5 ladders.
+  const LADDERS = {
+    4: 25,
+    13: 46,
+    33: 49,
+    42: 63,
+    50: 69
+  };
+
+  const PLAYERS = [
+    { name: "Player 1", color: getComputedStyle(document.documentElement).getPropertyValue('--p1').trim() || "#e74c3c" },
+    { name: "Player 2", color: getComputedStyle(document.documentElement).getPropertyValue('--p2').trim() || "#3498db" }
+  ];
+
+  const DICE_FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+
+  // ----- State -----
+  let positions = [0, 0];   // 0 means "off board" (start, before square 1)
+  let current = 0;          // index of player whose turn it is
+  let busy = false;         // lock during animation
+  let gameOver = false;
+
+  // ----- Elements -----
+  const boardEl  = document.getElementById("board");
+  const overlay  = document.getElementById("overlay");
+  const tokens   = [document.getElementById("token0"), document.getElementById("token1")];
+  const turnName = document.getElementById("turnName");
+  const turnCard = document.getElementById("turnCard");
+  const dieEl    = document.getElementById("die");
+  const rollBtn  = document.getElementById("rollBtn");
+  const logEl    = document.getElementById("log");
+  const winEl    = document.getElementById("win");
+  const winText  = document.getElementById("winText");
+  const winSub   = document.getElementById("winSub");
+
+  // ----- Board geometry -----
+  // Convert a square number (1..100) to a {row, col} in grid display space.
+  // Numbering zigzags from bottom-left: 1 at bottom-left, snaking up.
+  // Display grid row 0 is the TOP row.
+  function squareToRowCol(sq) {
+    const idx = sq - 1;                 // 0-based
+    const rowFromBottom = Math.floor(idx / SIZE);
+    let col = idx % SIZE;
+    // odd rows (from bottom) run right-to-left
+    if (rowFromBottom % 2 === 1) {
+      col = SIZE - 1 - col;
+    }
+    const displayRow = SIZE - 1 - rowFromBottom; // flip so bottom row is last
+    return { row: displayRow, col: col };
+  }
+
+  // Center of a square as a percentage of board (for tokens & svg).
+  function squareCenterPct(sq) {
+    const { row, col } = squareToRowCol(sq);
+    const cell = 100 / SIZE;
+    return { x: col * cell + cell / 2, y: row * cell + cell / 2 };
+  }
+
+  // ----- Build board cells -----
+  function buildBoard() {
+    boardEl.innerHTML = "";
+    // Cells are appended in display order: top row first, left-to-right.
+    // We need to know which square number each display cell holds.
+    const numberAt = {}; // "row,col" -> square
+    for (let sq = 1; sq <= TOTAL; sq++) {
+      const { row, col } = squareToRowCol(sq);
+      numberAt[row + "," + col] = sq;
+    }
+
+    for (let row = 0; row < SIZE; row++) {
+      for (let col = 0; col < SIZE; col++) {
+        const sq = numberAt[row + "," + col];
+        const cell = document.createElement("div");
+        cell.className = "cell " + ((row + col) % 2 === 0 ? "light" : "dark");
+        cell.dataset.square = sq;
+
+        const num = document.createElement("span");
+        num.textContent = sq;
+        cell.appendChild(num);
+
+        if (SNAKES[sq] !== undefined) {
+          cell.classList.add("snake-head");
+          addIcon(cell, "🐍");
+        } else if (Object.values(SNAKES).includes(sq)) {
+          cell.classList.add("snake-tail");
+        }
+        if (LADDERS[sq] !== undefined) {
+          cell.classList.add("ladder-bot");
+          addIcon(cell, "🪜");
+        } else if (Object.values(LADDERS).includes(sq)) {
+          cell.classList.add("ladder-top");
+        }
+
+        boardEl.appendChild(cell);
+      }
+    }
+    drawConnectors();
+  }
+
+  function addIcon(cell, glyph) {
+    const i = document.createElement("span");
+    i.className = "icon";
+    i.textContent = glyph;
+    cell.appendChild(i);
+  }
+
+  // Draw lines connecting snake heads->tails and ladder bottoms->tops.
+  function drawConnectors() {
+    overlay.innerHTML = "";
+    const draw = (from, to, color, width) => {
+      const a = squareCenterPct(from);
+      const b = squareCenterPct(to);
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", a.x); line.setAttribute("y1", a.y);
+      line.setAttribute("x2", b.x); line.setAttribute("y2", b.y);
+      line.setAttribute("stroke", color);
+      line.setAttribute("stroke-width", width);
+      line.setAttribute("stroke-linecap", "round");
+      line.setAttribute("opacity", "0.55");
+      overlay.appendChild(line);
+    };
+    for (const head in SNAKES) draw(Number(head), SNAKES[head], "#c0392b", 1.6);
+    for (const bot in LADDERS) draw(Number(bot), LADDERS[bot], "#27ae60", 1.6);
+  }
+
+  // ----- Token rendering -----
+  function placeToken(p) {
+    const sq = positions[p];
+    const tok = tokens[p];
+    if (sq === 0) {
+      // Park off-board near the start (below bottom-left), offset per player.
+      tok.style.left = (4 + p * 26) + "%";
+      tok.style.top = "104%";
+      return;
+    }
+    const c = squareCenterPct(sq);
+    // offset two tokens so they don't fully overlap on the same square
+    const dx = (p === 0 ? -1 : 1) * 5;
+    const dy = (positions[0] === positions[1]) ? (p === 0 ? -5 : 5) : 0;
+    tok.style.left = "calc(" + (c.x + dx) + "% - 11px)";
+    tok.style.top  = "calc(" + (c.y + dy) + "% - 11px)";
+  }
+
+  function placeAllTokens() {
+    placeToken(0);
+    placeToken(1);
+  }
+
+  // ----- Turn / UI -----
+  function updateTurnUI() {
+    const pl = PLAYERS[current];
+    turnName.innerHTML = '<span class="swatch" style="background:' + pl.color + '"></span>' + pl.name;
+    turnCard.style.borderColor = pl.color;
+  }
+
+  function log(msg) { logEl.textContent = msg; }
+
+  // ----- Dice + movement -----
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  async function roll() {
+    if (busy || gameOver) return;
+    busy = true;
+    rollBtn.disabled = true;
+
+    // dice animation
+    dieEl.classList.add("rolling");
+    for (let i = 0; i < 8; i++) {
+      dieEl.textContent = DICE_FACES[Math.floor(Math.random() * 6)];
+      await sleep(55);
+    }
+    const value = Math.floor(Math.random() * 6) + 1;
+    dieEl.textContent = DICE_FACES[value - 1];
+    dieEl.classList.remove("rolling");
+
+    const pl = PLAYERS[current];
+    log(pl.name + " rolled a " + value + ".");
+    await sleep(250);
+
+    let pos = positions[current];
+    let target = pos + value;
+
+    if (target > TOTAL) {
+      // overshoot: stay put (must land exactly on 100)
+      log(pl.name + " rolled " + value + " — needs exactly " + (TOTAL - pos) + " to win. Stays on " + pos + ".");
+      await sleep(300);
+      endTurn();
+      return;
+    }
+
+    // step the token square by square for a nice walking effect
+    for (let s = pos + 1; s <= target; s++) {
+      positions[current] = s;
+      placeToken(current);
+      await sleep(160);
+    }
+
+    // check win
+    if (target === TOTAL) {
+      placeAllTokens();
+      return win(current);
+    }
+
+    // snakes & ladders
+    if (LADDERS[target] !== undefined) {
+      const dest = LADDERS[target];
+      log(pl.name + " climbed a ladder: " + target + " → " + dest + "! 🪜");
+      await sleep(350);
+      positions[current] = dest;
+      placeToken(current);
+    } else if (SNAKES[target] !== undefined) {
+      const dest = SNAKES[target];
+      log(pl.name + " got bitten by a snake: " + target + " → " + dest + "! 🐍");
+      await sleep(350);
+      positions[current] = dest;
+      placeToken(current);
+    } else {
+      log(pl.name + " moved to square " + target + ".");
+    }
+
+    await sleep(250);
+    endTurn();
+  }
+
+  function endTurn() {
+    if (gameOver) return;
+    current = (current + 1) % PLAYERS.length;
+    updateTurnUI();
+    busy = false;
+    rollBtn.disabled = false;
+  }
+
+  function win(p) {
+    gameOver = true;
+    busy = false;
+    rollBtn.disabled = true;
+    const pl = PLAYERS[p];
+    log("🎉 " + pl.name + " reached 100 and wins!");
+    winText.textContent = "🎉 " + pl.name + " Wins!";
+    winSub.innerHTML = 'The <span style="color:' + pl.color + '">' + pl.name + '</span> token reached square 100.';
+    winEl.classList.add("show");
+  }
+
+  // ----- Reset -----
+  function reset() {
+    positions = [0, 0];
+    current = 0;
+    busy = false;
+    gameOver = false;
+    rollBtn.disabled = false;
+    dieEl.textContent = "🎲";
+    winEl.classList.remove("show");
+    updateTurnUI();
+    placeAllTokens();
+    log("New game! " + PLAYERS[0].name + " starts. Roll the dice.");
+  }
+
+  // ----- Wire up -----
+  rollBtn.addEventListener("click", roll);
+  document.getElementById("reset").addEventListener("click", reset);
+  document.getElementById("playAgain").addEventListener("click", reset);
+  window.addEventListener("resize", placeAllTokens);
+
+  // ----- Init -----
+  buildBoard();
+  reset();
+})();
+</script>
+</body>
+</html>
